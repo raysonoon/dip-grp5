@@ -1,8 +1,8 @@
 # dip-grp5
 
-NTU Foodie Hub — a campus food discovery app with community reviews and a
-RAG chatbot. The repo has a FastAPI backend (`apps/api`) and a React SPA
-frontend (`apps/web`).
+NTUmmy (NTU Foodie Hub) — a campus food discovery app with community reviews,
+personalised recommendations, and a RAG chatbot. The repo has a FastAPI backend
+(`apps/api`) and a React SPA frontend (`apps/web`).
 
 ## Folder structure
 
@@ -41,9 +41,10 @@ dip-grp5/
     │   │   │   └── routes/
     │   │   │       ├── auth.py    # GET /auth/me, /auth/me/reviews
     │   │   │       ├── chat.py    # POST /chat/stream (RAG chatbot, SSE)
-    │   │   │       ├── preferences.py # Food-preferences endpoints
-    │   │   │       ├── reviews.py
-    │   │   │       └── vendors.py
+    │   │   │       ├── favourites.py # /auth/me/favourites (saved vendors)
+    │   │   │       ├── preferences.py # /preferences/me (food preferences)
+    │   │   │       ├── reviews.py # Reviews, votes, review images
+    │   │   │       └── vendors.py # Vendors, images, filters, nearby, trending
     │   │   ├── core/
     │   │   │   ├── config.py      # Pydantic settings (env vars)
     │   │   │   ├── image_storage.py
@@ -58,10 +59,13 @@ dip-grp5/
     │   │   │   ├── seed_reddit.py
     │   │   │   ├── seed_vendor_images.py
     │   │   │   └── session.py     # Engine + session factory
-    │   │   ├── models/            # SQLAlchemy ORM (database tables)
+    │   │   ├── models/            # SQLAlchemy ORM (database tables): users,
+    │   │   │                      #   favourites, preferences, vendors, images,
+    │   │   │                      #   reviews, votes, Google/Reddit, prompts, RAG
     │   │   ├── schemas/           # Pydantic API request/response DTOs
-    │   │   └── services/          # Chatbot / RAG pipeline
-    │   │       ├── chat.py
+    │   │   └── services/          # Chatbot / RAG pipeline + vendor search
+    │   │       ├── chat.py            # ChatService: routing + SSE orchestration
+    │   │       ├── chat_client.py     # Gemini client factory
     │   │       ├── chunking.py
     │   │       ├── embedding.py
     │   │       ├── ingest.py
@@ -69,9 +73,11 @@ dip-grp5/
     │   │       ├── llm_routing.py
     │   │       ├── retrieval.py
     │   │       ├── review_knowledge.py
+    │   │       ├── answer_vendor_names.py  # Vendor-name resolution in answers
     │   │       ├── sql_search.py
     │   │       ├── structured_filters.py
     │   │       ├── vendor_matching.py
+    │   │       ├── vendor_recommender.py   # Preference-based recommendations
     │   │       └── vendor_search.py
     │   ├── alembic/               # Database migrations
     │   │   └── versions/
@@ -96,20 +102,27 @@ dip-grp5/
             ├── main.tsx
             ├── App.tsx            # Routes + home page
             ├── index.css          # Imports the styles/ files
-            ├── api/               # Fetch API clients + tests
-            ├── components/        # Shared UI (Layout, Header, chat, map)
-            ├── contexts/          # AuthContext
-            ├── features/          # Domain feature modules (reviews, vendors)
-            ├── hooks/             # useChatSession
-            ├── lib/               # Shared helpers (auth, supabase, maps)
-            ├── pages/             # FoodPage, VendorsPage, MapPage, SignInPage, NotFoundPage
-            ├── styles/            # fonts, tailwind, theme
-            └── types/             # Frontend TypeScript interfaces
+            ├── api/               # Fetch clients (account, chat, favourites,
+            │                      #   preferences, reviews, vendors) + tests
+            ├── components/        # Shared UI (Layout, Header, Footer, FoodieChat,
+            │                      #   FoodieAvatar, VendorWheel, map layers, favourites)
+            ├── contexts/          # AuthContext, ChatContext
+            ├── features/          # Domain feature modules (reviews, vendors; scaffolding)
+            ├── hooks/             # useChatSession, useDocumentTitle, chat state helpers
+            ├── lib/               # Helpers (auth, supabase, maps, ranking, filters)
+            ├── pages/             # AccountPage, FoodPage, GuestDiscoverPage, MapPage,
+            │                      #   NotFoundPage, SignInPage, VendorMap, VendorsPage
+            ├── styles/            # fonts, tailwind, theme, components
+            └── types/             # Frontend TypeScript interfaces (placeholder)
 ```
 
 ## Architecture
 
-![software architecture](diagrams/dip_architecture_220826.jpg)
+The SPA talks to the FastAPI backend over REST and Server-Sent Events, uses
+Supabase for authentication, and reaches Gemini and PostgreSQL only through the
+backend.
+
+![software architecture](diagrams/dip_architecture_091126.jpg)
 
 ## Project documentation
 
@@ -381,9 +394,15 @@ It supports:
 
 | Query parameter | Default | Purpose |
 | --- | ---: | --- |
-| `q` | none | Free-text search across name, category, location, unit code, and dishes |
-| `location` | none | Filter by location (substring match; `Hall ...` is matched exactly) |
-| `category` | none | Filter by exact category |
+| `q` | none | Free-text search across name, category, cuisine, location, unit code, and dishes |
+| `location` | none | Filter by location (repeatable; `Hall ...` is matched exactly, otherwise substring) |
+| `category` | none | Filter by exact category (repeatable) |
+| `cuisine` | none | Filter by exact cuisine (repeatable) |
+| `price_range` | none | Filter by exact price range (repeatable) |
+| `halal` | none | `true` / `false` filter |
+| `vegetarian` | none | `true` / `false` filter |
+| `sort` | `recommended` | `recommended`, `nearby`, `reviews`, `rating`, or `alphabetical` |
+| `lat` / `lng` | none | Coordinates for the `nearby` sort; must be supplied together |
 | `limit` | `100` | Number of food stalls to return; maximum `100` |
 | `offset` | `0` | Number of food stalls to skip for pagination |
 
@@ -409,6 +428,7 @@ Geospatial and filter-helper endpoints used by the map and food pages:
 ```text
 GET /vendors/nearby    # lat, lng, max_distance_m, min_rating, limit
 GET /vendors/filters   # distinct locations, categories and cuisines
+GET /vendors/trending  # top-ranked vendors for home/header slots (limit <= 20)
 ```
 
 Vendor image metadata can be managed through these endpoints:
@@ -465,6 +485,20 @@ DELETE /auth/me/favourites/{vendor_id}
 
 `PUT` creates or refreshes a favourite, moving it to the top without duplicate
 rows. `DELETE` is safe to repeat and removes only the caller's favourite.
+
+### Food preferences
+
+Signed-in users complete a short onboarding questionnaire; the answers are
+stored per user and drive the `recommended` vendor sort.
+
+```text
+GET /preferences/me   # the caller's preferences, or null when not set
+PUT /preferences/me   # create or replace the caller's preferences
+```
+
+The payload holds the string arrays `dietary_restrictions`, `cuisines`,
+`locations`, `likes`, `dislikes`, and `lifestyle`, plus `onboarding_status`
+(`completed` or `skipped`). Both endpoints require a Supabase bearer token.
 
 ### Chatbot
 
