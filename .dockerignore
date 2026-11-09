@@ -1,0 +1,20 @@
+.git
+.github
+.gitignore
+
+# Python
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+
+# Node
+**/node_modules
+**/dist
+
+# Secrets / local env (Railway injects env vars instead)
+**/.env
+**/.env.local
+
+# Local runtime artifacts that are recreated by the seed
+apps/api/uploads

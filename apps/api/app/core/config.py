@@ -16,6 +16,11 @@ class Settings(BaseSettings):
     supabase_jwt_issuer: str | None = None
     supabase_jwt_audience: str = "authenticated"
 
+    # Comma-separated list of browser origins allowed to call the API.
+    # Defaults to "*" so a temporary deployment works out of the box; set it
+    # to the deployed web origin(s) to lock CORS down.
+    cors_origins: str = "*"
+
     storage_backend: str = "local"
     # future migration to Cloudflare R2 object storage for images
     r2_account_id: str | None = None
