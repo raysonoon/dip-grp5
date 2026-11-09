@@ -272,6 +272,7 @@ VENDOR_DISHES_OVERRIDES = {
     "V055": "Fried Rice",  # Wok Express
     "V056": "Duck Rice",  # Yew Kee Specialities
     "V057": "Pizza, Burger, Fries, Beer",  # Paolo Sports Bar
+    "V058": "Ice Cream, Bubble Tea",  # Mixue
 }
 
 def _normalize_vendor_category(
